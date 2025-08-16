@@ -1,0 +1,33 @@
+services:
+  traefik:
+    image: "traefik:v3.4"
+    container_name: "traefik"
+    command:
+      - "--providers.file.filename=/etc/traefik/traefik.yml"
+    ports:
+      - "80:80"
+      - "8080:8080"
+    volumes:
+      - "/var/run/docker.sock:/var/run/docker.sock:ro"
+      - "./traefik.yml:/etc/traefik/traefik.yml:ro"
+    networks:
+      web:
+        aliases:
+          - mcp.localhost
+          - whoami.localhost
+          - keycloak.localhost
+          - oauth.localhost
+          - n8n.localhost
+  whoami:
+    image: "traefik/whoami"
+    container_name: "whoami"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.whoami.rule=Host(`whoami.localhost`)"
+      - "traefik.http.routers.whoami.entrypoints=web"
+      #- "traefik.http.routers.whoami.middlewares=oauth-auth-redirect@file,oauth-errors@file"
+    networks:
+      - web
+networks:
+  web:
+    driver: bridge

@@ -1,0 +1,24 @@
+services:
+  mcp_app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8082:8000"
+    expose:
+      - "8000"
+    networks:
+      - web
+    environment:
+      - PORT=8000
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.mcp_app.rule=Host(`mcp.localhost`)"
+      - "traefik.http.routers.mcp_app.entrypoints=web"
+      #- "traefik.http.routers.mcp_app.middlewares=oauth-auth-redirect@file,oauth-errors@file"
+
+    depends_on:
+      - oauth2-proxy
+networks:
+  web:
+    external: bridge

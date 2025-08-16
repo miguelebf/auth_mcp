@@ -1,0 +1,39 @@
+services:
+  oauth2-proxy:
+    image: quay.io/oauth2-proxy/oauth2-proxy:latest
+    container_name: oauth2-proxy
+    environment:
+      - OAUTH2_PROXY_PROVIDER=keycloak-oidc
+      - OAUTH2_PROXY_CLIENT_ID=mcp-oauth
+      - OAUTH2_PROXY_CLIENT_SECRET=cKGycrUgDWI694WL1oYKpaugdQghNLbT
+      - OAUTH2_PROXY_OIDC_ISSUER_URL=http://keycloak.localhost/realms/MyRealm
+      - OAUTH2_PROXY_REDIRECT_URL=http://oauth.localhost/oauth2/callback
+      - OAUTH2_PROXY_COOKIE_SECRET=d4285f7874732ede7c5e9d3b9e84dc60
+      - OAUTH2_PROXY_COOKIE_SECURE=false
+      - OAUTH2_PROXY_CODE_CHALLENGE_METHOD=S256
+      - OAUTH2_PROXY_SSL_INSECURE_SKIP_VERIFY=true
+      - OAUTH2_PROXY_PASS_ACCESS_TOKEN=true
+      - OAUTH2_PROXY_EMAIL_DOMAINS=*
+      - OAUTH2_PROXY_INSECURE_OIDC_ALLOW_UNVERIFIED_EMAIL=true
+      - OAUTH2_PROXY_REVERSE_PROXY=true
+      - OAUTH2_PROXY_HTTP_ADDRESS=http://0.0.0.0:4180
+      - OAUTH2_PROXY_SKIP_AUTH_STRIP_HEADERS=false
+      - OAUTH2_PROXY_PASS_AUTHORIZATION_HEADER=true
+      - OAUTH2_PROXY_LOG_LEVEL=debug # <-- Añade esta línea
+      - OAUTH2_PROXY_REQUEST_LOGGING=true
+      - OAUTH2_PROXY_WHITELIST_DOMAINS=whoami.localhost,mcp.localhost
+    ports:
+      - "4180:4180"
+    networks:
+      - web
+    depends_on:
+      - keycloak
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.oauth2-proxy.rule=PathPrefix(`/oauth2`)"
+      - "traefik.http.routers.oauth2-proxy.entrypoints=web"
+      - "traefik.http.services.oauth2-proxy.loadbalancer.server.port=4180"
+    restart: always
+networks:
+  web:
+    external: bridge
