@@ -1,21 +1,23 @@
 # MCP OAuth Authentication Patterns
 
-Este repositorio demuestra dos patrones diferentes para implementar autenticación OAuth2/OIDC en servidores Model Context Protocol (MCP), comparando la integración directa versus el uso de un proxy de autenticación desacoplado.
+Este repositorio demuestra e implementa dos patrones para autenticación OAuth2/OIDC en servidores Model Context Protocol (MCP): la integración directa de la validación en el servidor y el uso de un proxy de autenticación desacoplado. Ambas arquitecturas están operativas, comparten el mismo proveedor de identidad y pueden probarse con un cliente MCP real incluido en el repo.
 
-## 🎯 Objetivo
+Para una explicación conceptual completa (audience, scopes, descubrimiento, cumplimiento del spec), ver la [guía de autenticación](docs/AUTENTICACION.md).
 
-Explorar y comparar dos enfoques arquitectónicos para la autenticación en servidores MCP:
+## Objetivo
 
-1. **Integración Directa**: OAuth implementado dentro del servidor MCP
-2. **Proxy Desacoplado**: Autenticación manejada por OAuth2-Proxy como middleware
+Comparar, con implementaciones funcionales y verificables, dos enfoques de autenticación para servidores MCP:
 
-## 🏗️ Arquitecturas
+1. **Integración directa**: el servidor MCP valida los tokens por sí mismo.
+2. **Proxy desacoplado**: un middleware de autenticación (OAuth2-Proxy) decide por el servidor.
 
-### Arquitectura 1: OAuth integrado en el MCP Server
+## Arquitecturas
 
-El servidor MCP valida los JWT de Keycloak por sí mismo, usando el soporte de auth nativo de FastMCP 3 (`JWTVerifier` + `RemoteAuthProvider`). Además publica los metadatos del recurso protegido (RFC 9728), como exige el spec de autorización de MCP.
+### Arquitectura 1: OAuth integrado en el servidor MCP
 
-- Servidor: `mcp_server_oauth/` → http://mcp-oauth.localhost/mcp
+El servidor valida los JWT de Keycloak por sí mismo mediante el soporte nativo de FastMCP 3 (`JWTVerifier` y `RemoteAuthProvider`), y publica los metadatos del recurso protegido (RFC 9728) tal como exige el spec de autorización de MCP.
+
+Servidor: `mcp_server_oauth/` — `http://mcp-oauth.localhost/mcp`
 
 ```mermaid
 sequenceDiagram
@@ -33,17 +35,18 @@ sequenceDiagram
     M-->>C: 5. Respuesta MCP
 ```
 
-**Características:**
-- El servidor conoce y aplica su propia política de autenticación
-- Funciona con clientes MCP no-navegador (Bearer tokens)
-- Control granular: los claims del JWT están disponibles en cada tool (`get_access_token()`)
-- Alineado con el flujo de autorización del spec MCP (OAuth 2.1 + RFC 9728)
+Características:
+
+- El servidor conoce y aplica su propia política de autenticación.
+- Compatible con clientes MCP no interactivos (Bearer tokens).
+- Los claims del JWT están disponibles en cada tool (`get_access_token()`), lo que permite autorización granular.
+- Cumple el flujo de autorización del spec MCP (OAuth 2.1, RFC 9728, validación de audience).
 
 ### Arquitectura 2: Proxy OAuth desacoplado
 
-OAuth2-Proxy actúa como middleware de autenticación (patrón `forwardAuth` de Traefik). El servidor MCP no tiene ni una línea de código de auth: recibe la identidad en headers inyectados.
+OAuth2-Proxy actúa como middleware de autenticación mediante el patrón `forwardAuth` de Traefik. El servidor MCP no contiene código de autenticación: recibe la identidad del usuario en headers inyectados por el proxy.
 
-- Servidor: `mcp_server/` → http://mcp.localhost/mcp
+Servidor: `mcp_server/` — `http://mcp.localhost/mcp`
 
 ```mermaid
 sequenceDiagram
@@ -61,32 +64,33 @@ sequenceDiagram
     K-->>B: redirect con code
     B->>O: 4. /oauth2/callback (mismo host)<br/>canjea code, setea cookie de sesión
     B->>T: 5. GET /mcp (con cookie)
-    T->>O: forwardAuth → OK + headers
+    T->>O: forwardAuth: OK + headers
     T->>M: 6. request + X-Auth-Request-Email,<br/>X-Auth-Request-Access-Token, Authorization
     M-->>B: Respuesta MCP
 ```
 
-**Características:**
-- Separación total de responsabilidades: el server solo hace lógica de negocio
-- Reutilizable: el mismo middleware protege cualquier servicio (descomentar la label en `whoami` para probarlo)
-- El callback OAuth ocurre en el mismo host protegido (`mcp.localhost/oauth2/callback`), así la cookie de sesión no necesita compartirse entre dominios
-- **Bimodal**: cookies para navegadores + `Authorization: Bearer <jwt>` para clientes MCP (oauth2-proxy valida el JWT contra Keycloak), y publica su Protected Resource Metadata — ver [docs/AUTENTICACION.md](docs/AUTENTICACION.md) para el detalle y lo que aún falta del spec
-- ⚠️ Solo es seguro si el servicio es **inalcanzable excepto a través del proxy** (ver Pitfall más abajo)
+Características:
 
-## 📂 Estructura del Proyecto
+- Separación total de responsabilidades: el servidor solo implementa lógica de negocio.
+- Reutilizable: el mismo middleware protege cualquier servicio agregando una label de Traefik (puede probarse descomentando la label en `whoami`).
+- El callback OAuth ocurre en el mismo host protegido (`mcp.localhost/oauth2/callback`), de modo que la cookie de sesión no necesita compartirse entre dominios.
+- Operación bimodal: cookies para navegadores y `Authorization: Bearer <jwt>` para clientes MCP (el proxy valida el JWT contra Keycloak). Publica además su Protected Resource Metadata. El detalle de qué cumple y qué no del spec está en la [guía de autenticación](docs/AUTENTICACION.md).
+- Solo es seguro si el servicio es inalcanzable por otra vía que no sea el proxy (ver Consideraciones de seguridad).
+
+## Estructura del proyecto
 
 ```
 ├── docker-compose.yml       # Orquestación completa (include de todos los stacks)
 ├── docs/
-│   └── AUTENTICACION.md    # Guía completa: audience, scopes, spec MCP y el 90%/10%
+│   └── AUTENTICACION.md    # Guía: conceptos, flujos, cumplimiento del spec
 ├── client_demo.py           # Cliente MCP de ejemplo (mismo token en ambas arquitecturas)
-├── smoke_test.sh            # Validación pre-demo de ambas arquitecturas
-├── mcp_server/              # Arq. 2: servidor MCP SIN auth (protegido por el proxy)
-│   ├── main.py             # FastMCP 3, Streamable HTTP, loguea headers inyectados
+├── smoke_test.sh            # Validación previa a la demo (10 checks)
+├── mcp_server/              # Arquitectura 2: servidor sin auth, protegido por el proxy
+│   ├── main.py             # FastMCP 3, Streamable HTTP; expone el PRM y loguea headers
 │   ├── requirements.txt
 │   ├── Dockerfile
 │   └── docker-compose.yml
-├── mcp_server_oauth/        # Arq. 1: servidor MCP CON OAuth integrado
+├── mcp_server_oauth/        # Arquitectura 1: servidor con OAuth integrado
 │   ├── main.py             # JWTVerifier + RemoteAuthProvider (RFC 9728)
 │   ├── requirements.txt
 │   ├── Dockerfile
@@ -96,119 +100,121 @@ sequenceDiagram
 │   └── .env.example        # Plantilla de secretos (copiar a .env)
 ├── keycloak/                # Proveedor de identidad
 │   ├── docker-compose.yml
-│   └── realm-export/       # Realm MyRealm declarativo (se importa solo)
+│   └── realm-export/       # Realm MyRealm declarativo (importación automática)
 ├── traefik/                 # Reverse proxy
-│   ├── docker-compose.yml  # Traefik + whoami
-│   ├── traefik.yml         # Config estática (entrypoints, providers)
-│   └── dynamic.yml         # Config dinámica (middlewares forwardAuth)
-└── n8n/                     # [Opcional] Automatización (profile "n8n")
+│   ├── docker-compose.yml  # Traefik y whoami
+│   ├── traefik.yml         # Configuración estática (entrypoints, providers)
+│   └── dynamic.yml         # Configuración dinámica (middlewares forwardAuth)
+└── n8n/                     # Opcional: automatización (profile "n8n")
     └── docker-compose.yml
 ```
 
-## 🚀 Configuración y Uso
+## Requisitos
 
-### Prerrequisitos
+- Docker y Docker Compose v2.20 o superior (la orquestación usa `include`).
+- Puertos disponibles: 80, 8080, 8081, 4180 (y 5678 si se usa n8n).
 
-- Docker y Docker Compose (v2.20+, por el `include`)
-- Puertos disponibles: 80, 8080, 8081, 4180 (y 5678 si se usa n8n)
-
-### Inicio Rápido
+## Puesta en marcha
 
 ```bash
 git clone <repository-url>
 cd auth_mcp
 
-# Una sola vez:
+# Solo la primera vez:
 docker network create web
 cp oauth2-proxy/.env.example oauth2-proxy/.env
 
 # Levantar todo (Keycloak importa el realm MyRealm automáticamente):
 docker compose up -d --build
 
-# Opcional, con n8n:
+# Opcional, incluir n8n:
 docker compose --profile n8n up -d
 ```
 
-El orden de arranque es automático: oauth2-proxy y los MCP servers esperan a que Keycloak pase su healthcheck.
+El orden de arranque es automático: OAuth2-Proxy y los servidores MCP esperan a que Keycloak supere su healthcheck.
 
-### Probar la demo
+## Verificación
 
 ```bash
-# Smoke test (correr siempre antes de presentar):
+# Smoke test: valida infraestructura, ambas arquitecturas, PRM y Bearer tokens
 ./smoke_test.sh
 
-# Cliente MCP contra la Arquitectura 1 (rechazo sin token → token → tool call):
+# Cliente MCP: rechazo sin token, obtención de JWT y llamada a fetch_weather
+# contra ambas arquitecturas con el mismo token
 pip install fastmcp
 python client_demo.py
 ```
 
-Flujo navegador (Arquitectura 2): abrir http://mcp.localhost/mcp → login con `demo` / `demo` → el request llega al MCP server con los headers de identidad (visible en `docker compose logs mcp_app`).
+Flujo de navegador (Arquitectura 2): abrir `http://mcp.localhost/mcp`, iniciar sesión con `demo` / `demo`, y observar los headers de identidad que recibe el servidor en `docker compose logs mcp_app`.
 
-### Acceso a los Servicios
+## Servicios
 
 | Servicio | URL | Credenciales |
 |----------|-----|--------------|
-| MCP Server (Arq. 2, tras proxy) | http://mcp.localhost/mcp | vía login navegador |
-| MCP Server (Arq. 1, OAuth integrado) | http://mcp-oauth.localhost/mcp | Bearer token |
+| MCP Server, Arquitectura 2 (tras proxy) | http://mcp.localhost/mcp | login de navegador o Bearer token |
+| MCP Server, Arquitectura 1 (OAuth integrado) | http://mcp-oauth.localhost/mcp | Bearer token |
 | Keycloak Admin | http://keycloak.localhost (o http://localhost:8081) | admin / admin |
 | Traefik Dashboard | http://localhost:8080 | — |
 | whoami (sin auth, para comparar) | http://whoami.localhost | — |
 
-Usuario de prueba del realm: **demo / demo** (demo@example.com)
+Usuario de prueba del realm: `demo` / `demo` (demo@example.com).
 
-## 🔧 Configuración OAuth
+## Configuración OAuth
 
-El realm `MyRealm` se define declarativamente en `keycloak/realm-export/MyRealm-realm.json` y se importa solo al primer arranque (`--import-realm`). Incluye:
+El realm `MyRealm` se define de forma declarativa en `keycloak/realm-export/MyRealm-realm.json` y se importa automáticamente en el primer arranque (`--import-realm`). Incluye:
 
-- Cliente confidencial `mcp-oauth` con los redirect URIs `http://{oauth,mcp,whoami}.localhost/oauth2/callback`
-- Un **audience mapper** que agrega `aud: mcp-server` al access token — la Arquitectura 1 lo exige (`JWTVerifier(audience="mcp-server")`), buena práctica para que un token robado de otro servicio no sirva aquí
-- Usuario `demo` con password grant habilitado (para `client_demo.py`)
+- Cliente confidencial `mcp-oauth` con redirect URIs para `oauth.localhost`, `mcp.localhost` y `whoami.localhost` (`/oauth2/callback` en cada uno).
+- Un audience mapper que agrega `aud: mcp-server` al access token. La Arquitectura 1 lo exige (`JWTVerifier(audience="mcp-server")`) y la Arquitectura 2 lo acepta vía `OIDC_EXTRA_AUDIENCES`. Esto garantiza que un token emitido para otro servicio no sea válido aquí.
+- Usuario `demo` con password grant habilitado, usado por `client_demo.py` y el smoke test.
 
-Para cambiar la configuración del realm: editar el JSON, borrar `keycloak/keycloak_data/` y reiniciar (los datos son 100% regenerables).
+Para modificar el realm: editar el JSON, eliminar `keycloak/keycloak_data/` y reiniciar. Los datos de Keycloak son completamente regenerables.
 
-> Los secretos en `.env.example` y el realm JSON son de demo local. En un entorno real: secretos generados, `OAUTH2_PROXY_COOKIE_SECURE=true`, TLS en todos los servicios y `sslRequired` en Keycloak.
+Los secretos incluidos en `.env.example` y en el realm JSON son exclusivamente para demo local. En un entorno real corresponde usar secretos generados, `OAUTH2_PROXY_COOKIE_SECURE=true`, TLS en todos los servicios y `sslRequired` en Keycloak.
 
-## ⚠️ Pitfall: el bypass del patrón desacoplado
+## Consideraciones de seguridad
 
-El patrón proxy solo es seguro si el servicio protegido **no es alcanzable por otra vía**. Si `mcp_server/docker-compose.yml` publicara `ports: 8082:8000`, cualquiera podría ir directo a `http://localhost:8082/mcp` sin autenticar — y como el server confía ciegamente en los headers `X-Auth-Request-*`, también podría falsificarlos. Por eso:
+El patrón de proxy desacoplado solo es seguro si el servicio protegido no es alcanzable por otra vía. Si `mcp_server/docker-compose.yml` publicara `ports: 8082:8000`, cualquier proceso local podría acceder a `http://localhost:8082/mcp` sin autenticación; y dado que el servidor confía en los headers `X-Auth-Request-*`, también podría falsificarlos. Por ese motivo:
 
-- Los MCP servers **no publican puertos**: solo son alcanzables por la red interna vía Traefik
-- El smoke test verifica que el bypass esté cerrado
+- Los servidores MCP no publican puertos: solo son alcanzables por la red interna a través de Traefik.
+- El smoke test verifica que este bypass permanezca cerrado.
 
-## 📊 Comparación de Arquitecturas
+## Comparación de arquitecturas
 
-| Aspecto | Integración Directa | Proxy Desacoplado |
-|---------|-------------------|-------------------|
-| **Código de auth en el servicio** | Sí (mínimo con FastMCP 3) | Ninguno |
-| **Clientes MCP no-navegador** | ✅ Bearer tokens nativo | ✅ Bearer vía oauth2-proxy |
-| **Reutilización entre servicios** | Baja | Alta (una label por servicio) |
-| **Control granular (claims, roles)** | Alto | Medio (vía headers) |
-| **Riesgo de bypass** | No aplica | Requiere aislamiento de red |
-| **Alineación con el spec MCP** | ✅ 100% del flujo | ~90% ([el 10% explicado](docs/AUTENTICACION.md#el-10-lo-que-falta-y-por-qué)) |
+| Aspecto | Integración directa | Proxy desacoplado |
+|---------|--------------------|-------------------|
+| Código de auth en el servicio | Sí (mínimo con FastMCP 3) | Ninguno |
+| Clientes MCP no interactivos | Bearer tokens nativo | Bearer vía OAuth2-Proxy |
+| Reutilización entre servicios | Baja | Alta (una label por servicio) |
+| Control granular (claims, roles) | Alto | Medio (vía headers) |
+| Riesgo de bypass | No aplica | Requiere aislamiento de red |
+| Alineación con el spec MCP | Flujo completo | Parcial, ~90% ([detalle](docs/AUTENTICACION.md#el-10-lo-que-falta-y-por-qué)) |
 
-## 🎯 Casos de Uso
+## Casos de uso
 
-### Usar Proxy Desacoplado Cuando:
-- Múltiples servicios necesitan autenticación
-- Equipo separado maneja infraestructura de auth
-- Se requiere flexibilidad en proveedores de identidad
-- Los clientes son navegadores (sesiones con cookies)
+Proxy desacoplado:
 
-### Usar Integración Directa Cuando:
-- Los clientes son agentes/clientes MCP (Bearer tokens)
-- Se necesita autorización basada en claims dentro de los tools
-- Se quiere cumplir el flujo de autorización del spec MCP
-- Control total sobre el flujo de autenticación
+- Múltiples servicios necesitan autenticación con una sola pieza de infraestructura.
+- Un equipo separado administra la infraestructura de identidad.
+- Se requiere flexibilidad para cambiar de proveedor de identidad.
+- Los clientes principales son navegadores (sesiones con cookies).
 
-## 🛠️ Estado del Proyecto
+Integración directa:
 
-- ✅ **Keycloak 26.x**: realm declarativo auto-importado
-- ✅ **Traefik v3.7**: routing + middlewares forwardAuth
-- ✅ **OAuth2-Proxy v7.15**: integrado (Arq. 2)
-- ✅ **Arquitectura 1**: FastMCP 3 con JWTVerifier + RFC 9728
-- ✅ **Arquitectura 2**: proxy desacoplado con headers inyectados, Bearer tokens y PRM
-- ✅ **Cliente demo y smoke test**
-- 📖 **[Guía de autenticación](docs/AUTENTICACION.md)**: conceptos (audience, scopes), flujos con diagramas y cumplimiento del spec 2026-07-28
+- Los clientes son agentes o clientes MCP (Bearer tokens).
+- Se necesita autorización basada en claims dentro de los tools.
+- Se busca cumplir el flujo de autorización del spec MCP de extremo a extremo.
+- Se requiere control total sobre la política de autenticación.
+
+## Estado del proyecto
+
+| Componente | Estado |
+|-----------|--------|
+| Keycloak 26 con realm declarativo auto-importado | Operativo |
+| Traefik v3.7 con routing y middlewares forwardAuth | Operativo |
+| OAuth2-Proxy v7.15 (cookies + Bearer, PRM publicado) | Operativo |
+| Arquitectura 1: FastMCP 3 con JWTVerifier y RFC 9728 | Operativo |
+| Arquitectura 2: proxy desacoplado con headers inyectados | Operativo |
+| Cliente demo y smoke test | Operativo |
 
 ### Versiones
 
@@ -221,13 +227,13 @@ El patrón proxy solo es seguro si el servicio protegido **no es alcanzable por 
 | OAuth2-Proxy | v7.15.3 |
 | n8n (opcional) | 2.31.3 |
 
-## 🚧 Próximos Pasos
+## Trabajo futuro
 
-1. Autorización por roles/scopes (realm roles de Keycloak → tools restringidos)
-2. Tests de integración automatizados en CI
-3. Métricas y observabilidad
-4. Variante con Dynamic Client Registration para clientes MCP interactivos
+1. Autorización por roles y scopes: mapear realm roles de Keycloak a tools restringidos, con step-up authorization.
+2. Tests de integración automatizados en CI.
+3. Métricas y observabilidad.
+4. Variante con Client ID Metadata Documents (CIMD) para registro de clientes según el spec 2026-07-28.
 
-## 📄 Licencia
+## Licencia
 
-[Incluir información de licencia]
+Pendiente de definir.
