@@ -1,0 +1,19 @@
+# Configuración DINÁMICA de Traefik: middlewares de autenticación
+http:
+  middlewares:
+    oauth-auth-redirect:
+      forwardAuth:
+        address: http://oauth2-proxy:4180/oauth2/auth
+        trustForwardHeader: true
+        # Sin esto, los headers que devuelve oauth2-proxy no llegan al servicio final
+        authResponseHeaders:
+          - X-Auth-Request-User
+          - X-Auth-Request-Email
+          - X-Auth-Request-Access-Token
+          - Authorization
+    oauth-errors:
+      errors:
+        status:
+          - "401-403"
+        service: oauth2-proxy@docker
+        query: "/oauth2/sign_in?rd={url}"

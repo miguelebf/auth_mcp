@@ -1,25 +1,39 @@
 services:
   keycloak:
-    image: quay.io/keycloak/keycloak:24.0.0
+    image: quay.io/keycloak/keycloak:26.7.0
     container_name: keycloak
     environment:
-      - KEYCLOAK_ADMIN=admin
-      - KEYCLOAK_ADMIN_PASSWORD=admin
-      - KC_PROXY_HEADERS=forwarded
-      - KEYCLOAK_LOG_LEVEL=ALL
+      - KC_BOOTSTRAP_ADMIN_USERNAME=admin
+      - KC_BOOTSTRAP_ADMIN_PASSWORD=admin
+      - KC_PROXY_HEADERS=xforwarded
+      - KC_HTTP_ENABLED=true
+      - KC_HEALTH_ENABLED=true
+      - KC_LOG_LEVEL=info
     ports:
       - "8081:8080"
     volumes:
       - ./keycloak_data:/opt/keycloak/data
+      # El realm MyRealm (cliente mcp-oauth + usuario demo) se importa solo al primer arranque
+      - ./realm-export:/opt/keycloak/data/import:ro
     networks:
       - web
-    command: start-dev --http-port 8080
+    command: start-dev --http-port 8080 --import-realm
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 && echo -e
+          'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n'
+          >&3 && grep -q UP <&3
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.keycloak.rule=Host(`keycloak.localhost`)"
       - "traefik.http.routers.keycloak.entrypoints=web"
-volumes:
-  keycloak_data:
+      - "traefik.http.services.keycloak.loadbalancer.server.port=8080"
 networks:
   web:
-    driver: bridge
+    external: true

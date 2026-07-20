@@ -3,22 +3,25 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    ports:
-      - "8082:8000"
-    expose:
-      - "8000"
+    # OJO: sin puertos publicados. Publicar 8082:8000 permitiría saltarse
+    # Traefik y oauth2-proxy por completo (bypass del patrón desacoplado).
     networks:
       - web
-    environment:
-      - PORT=8000
+    depends_on:
+      - oauth2-proxy
     labels:
       - "traefik.enable=true"
       - "traefik.http.routers.mcp_app.rule=Host(`mcp.localhost`)"
       - "traefik.http.routers.mcp_app.entrypoints=web"
-      #- "traefik.http.routers.mcp_app.middlewares=oauth-auth-redirect@file,oauth-errors@file"
+      - "traefik.http.services.mcp_app.loadbalancer.server.port=8000"
+      # Comentar la siguiente línea para exponer el MCP server sin autenticación
+      - "traefik.http.routers.mcp_app.middlewares=oauth-auth-redirect@file,oauth-errors@file"
+      # El metadata RFC 9728 debe ser público (sin auth): router aparte, sin middlewares
+      - "traefik.http.routers.mcp_app_wellknown.rule=Host(`mcp.localhost`) && PathPrefix(`/.well-known/`)"
+      - "traefik.http.routers.mcp_app_wellknown.priority=90"
+      - "traefik.http.routers.mcp_app_wellknown.entrypoints=web"
+      - "traefik.http.routers.mcp_app_wellknown.service=mcp_app"
 
-    depends_on:
-      - oauth2-proxy
 networks:
   web:
-    external: bridge
+    external: true

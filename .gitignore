@@ -1,0 +1,11 @@
+# Secretos locales
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Datos locales de los servicios (no versionar bases de datos)
+keycloak/keycloak_data/
+n8n/local-files/

@@ -1,0 +1,21 @@
+services:
+  mcp_app_oauth:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    # Sin puertos publicados: solo accesible a través de Traefik
+    networks:
+      - web
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.mcp_app_oauth.rule=Host(`mcp-oauth.localhost`)"
+      - "traefik.http.routers.mcp_app_oauth.entrypoints=web"
+      - "traefik.http.services.mcp_app_oauth.loadbalancer.server.port=8000"
+      # Sin middleware de auth: este servidor valida los JWT por sí mismo
+    depends_on:
+      keycloak:
+        condition: service_healthy
+
+networks:
+  web:
+    external: true

@@ -1,43 +1,23 @@
+# Configuración ESTÁTICA de Traefik (la configuración dinámica vive en dynamic.yml)
 entryPoints:
   web:
     address: ":80"
   websecure:
     address: ":443"
 
-# Proveedor de configuración - esto es necesario
 providers:
   file:
-    filename: /etc/traefik/traefik.yml
+    filename: /etc/traefik/dynamic.yml
     watch: true
   docker:
     endpoint: "unix:///var/run/docker.sock"
     exposedByDefault: false
 
-# API y dashboard (opcional)
+# API y dashboard (solo para desarrollo)
 api:
   insecure: true
   dashboard: true
 
-# Log configuration (opcional)
 log:
-  level: DEBUG
+  level: INFO
 accessLog: {}
-
-http:
-  middlewares:
-    #auth-headers:
-    #  headers:
-    #    stsSeconds: 315360000
-    #    browserXssFilter: true
-    #    contentTypeNosniff: true
-    #    frameDeny: true
-    oauth-auth-redirect:
-      forwardAuth:
-        address: http://oauth2-proxy:4180/oauth2/auth
-        trustForwardHeader: true
-    oauth-errors:
-      errors:
-        status:
-          - "401-403"
-        service: oauth2-proxy@docker
-        query: "/oauth2/sign_in?rd={url}"

@@ -1,0 +1,13 @@
+# Orquestación completa de la demo. Requiere (una sola vez):
+#   docker network create web
+#   cp oauth2-proxy/.env.example oauth2-proxy/.env
+# Luego:
+#   docker compose up -d --build
+# n8n es opcional: docker compose --profile n8n up -d
+include:
+  - traefik/docker-compose.yml
+  - keycloak/docker-compose.yml
+  - oauth2-proxy/docker-compose.yml
+  - mcp_server/docker-compose.yml
+  - mcp_server_oauth/docker-compose.yml
+  - n8n/docker-compose.yml
